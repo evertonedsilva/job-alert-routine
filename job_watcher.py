@@ -127,9 +127,9 @@ def main() -> None:
 
     found: dict[str, Job] = {}
     for keyword in cfg["keywords"]:
-        for name in cfg.get("sources", list(SOURCES)):
+        for name, fetch in SOURCES.items():
             try:
-                for job in SOURCES[name](keyword, cfg):
+                for job in fetch(keyword, cfg):
                     found.setdefault(job.uid, job)
             except Exception as exc:  # uma fonte fora do ar não derruba o resto
                 log.error("Falha em %s (%s): %s", name, keyword, exc)

@@ -5,7 +5,7 @@ Monitor de vagas em Python. Busca oportunidades a partir de palavras-chave defin
 ## Funcionalidades
 
 - Busca por múltiplas palavras-chave
-- Fontes via API oficial: **Remotive** (vagas remotas) e **Adzuna** (vagas no Brasil, com filtro por cidade)
+- Busca sempre nas duas fontes, via API oficial: **Remotive** (vagas remotas) e **Adzuna** (vagas no Brasil, com filtro por cidade)
 - Detecção de vagas novas com banco local SQLite (sem duplicidade)
 - Notificação por WhatsApp (Twilio) ou Telegram, com fallback para log no terminal
 - Tolerante a falhas: se uma fonte cair, as demais continuam
@@ -28,7 +28,6 @@ pip install -r requirements.txt
 {
   "keywords": ["python", "analista de dados"],
   "location": "Campinas",
-  "sources": ["remotive", "adzuna"],
   "notify_on_first_run": false,
   "max_notifications_per_run": 10
 }
@@ -38,7 +37,6 @@ pip install -r requirements.txt
 |---|---|
 | `keywords` | Lista de termos de busca |
 | `location` | Cidade usada para filtrar vagas na Adzuna |
-| `sources` | Fontes ativas: `remotive`, `adzuna` |
 | `notify_on_first_run` | Se `false`, a primeira execução apenas salva o histórico, sem notificar |
 | `max_notifications_per_run` | Limite de notificações por execução |
 
@@ -126,13 +124,12 @@ def fetch_minha_fonte(keyword: str, cfg: dict) -> list[Job]:
     ...
 ```
 
-2. Registre-a no dicionário `SOURCES`:
+2. Registre-a no dicionário `SOURCES` (todas as fontes registradas são usadas automaticamente):
 
 ```python
 SOURCES = {"remotive": fetch_remotive, "adzuna": fetch_adzuna, "minha_fonte": fetch_minha_fonte}
 ```
 
-3. Adicione `"minha_fonte"` em `sources` no `config.json`.
 
 ## Estrutura
 
