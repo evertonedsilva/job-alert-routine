@@ -1,0 +1,7 @@
+# Banco local e ambiente
+jobs.db
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env

@@ -5,6 +5,8 @@ Uso:
     python job_watcher.py
 
 Variáveis de ambiente (opcionais):
+    TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
+    TWILIO_WHATSAPP_FROM, WHATSAPP_TO      -> notificações via WhatsApp (Twilio)
     TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   -> notificações via Telegram
     ADZUNA_APP_ID, ADZUNA_APP_KEY          -> habilita a fonte Adzuna (vagas no Brasil)
 """
@@ -82,15 +84,38 @@ def open_db() -> sqlite3.Connection:
 
 
 # ------------------------------------------------------------ Notificação ---
-def notify(job: Job) -> None:
-    text = f"🆕 {job.title}\n🏢 {job.company}\n📍 {job.location}\n🔗 {job.url}\n({job.source})"
+def send_whatsapp(text: str) -> bool:
+    """Envia via Twilio. Retorna False se as variáveis não estiverem definidas."""
+    sid, token = os.getenv("TWILIO_ACCOUNT_SID"), os.getenv("TWILIO_AUTH_TOKEN")
+    sender, to = os.getenv("TWILIO_WHATSAPP_FROM"), os.getenv("WHATSAPP_TO")
+    if not (sid and token and sender and to):
+        return False
+    r = requests.post(
+        f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
+        auth=(sid, token),
+        data={"From": f"whatsapp:{sender}", "To": f"whatsapp:{to}", "Body": text},
+        timeout=TIMEOUT,
+    )
+    r.raise_for_status()
+    return True
+
+
+def send_telegram(text: str) -> bool:
     token, chat_id = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if not (token and chat_id):
-        log.info("Nova vaga:\n%s", text)  # fallback: apenas log
-        return
+        return False
     r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
                       json={"chat_id": chat_id, "text": text}, timeout=TIMEOUT)
     r.raise_for_status()
+    return True
+
+
+def notify(job: Job) -> None:
+    text = f"🆕 {job.title}\n🏢 {job.company}\n📍 {job.location}\n🔗 {job.url}\n({job.source})"
+    # Usa o primeiro canal configurado; sem nenhum, apenas mostra no terminal.
+    if send_whatsapp(text) or send_telegram(text):
+        return
+    log.info("Nova vaga:\n%s", text)
 
 
 # ------------------------------------------------------------------- Main ---
