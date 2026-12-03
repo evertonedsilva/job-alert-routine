@@ -1,24 +1,46 @@
 # Job Watcher
 
-Monitor de vagas em Python. Busca oportunidades a partir de palavras-chave definidas por você e envia uma notificação no **WhatsApp** (via Twilio) ou no **Telegram** sempre que aparece uma vaga nova.
+Monitor de vagas em Python. Busca oportunidades a partir de palavras-chave definidas por você e envia um **e-mail** sempre que aparecem vagas novas.
 
 ## Funcionalidades
 
 - Busca por múltiplas palavras-chave
 - Busca sempre nas duas fontes, via API oficial: **Remotive** (vagas remotas) e **Adzuna** (vagas no Brasil, com filtro por cidade)
 - Detecção de vagas novas com banco local SQLite (sem duplicidade)
-- Notificação por WhatsApp (Twilio) ou Telegram, com fallback para log no terminal
+- Um único e-mail por execução, reunindo todas as vagas novas
 - Tolerante a falhas: se uma fonte cair, as demais continuam
 - Fácil de estender com novas fontes
 
-## Requisitos
+## Início rápido
 
-- Python 3.9+
-- Biblioteca `requests`
+1. **Instale o Python 3.9 ou mais novo** em [python.org](https://www.python.org). Para conferir, digite `python --version` no terminal.
 
-```bash
-pip install -r requirements.txt
-```
+2. **Baixe o projeto** e abra o terminal dentro da pasta dele.
+   - Windows: abra a pasta, clique na barra de endereço, digite `cmd` e pressione Enter.
+
+3. **Instale a dependência** (só na primeira vez). O arquivo `requirements.txt` lista o que o programa precisa; hoje é só a biblioteca `requests`, usada para acessar a internet.
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+4. **Edite o `config.json`** com suas palavras-chave e sua cidade (veja [Configuração](#configuração)).
+
+5. **Configure o e-mail** (veja [Configurando o e-mail](#configurando-o-e-mail)).
+
+6. **Rode o programa:**
+
+   ```bash
+   python job_watcher.py
+   ```
+
+**O que esperar:**
+
+- Na **primeira execução**, o programa só salva as vagas encontradas e não envia nada. Isso evita receber um e-mail enorme de uma vez. Para testar logo, mude `notify_on_first_run` para `true` no `config.json`.
+- Nas **próximas execuções**, ele envia um e-mail apenas com as vagas novas.
+- Sem e-mail configurado, as vagas novas aparecem no próprio terminal.
+- Sem as chaves da Adzuna, apenas a Remotive é consultada.
+- Para rodar automaticamente (por exemplo, a cada hora), veja [Agendamento](#agendamento).
 
 ## Configuração
 
@@ -27,9 +49,8 @@ pip install -r requirements.txt
 ```json
 {
   "keywords": ["python", "analista de dados"],
-  "location": "Campinas",
-  "notify_on_first_run": false,
-  "max_notifications_per_run": 10
+  "location": "São Paulo",
+  "notify_on_first_run": false
 }
 ```
 
@@ -37,8 +58,7 @@ pip install -r requirements.txt
 |---|---|
 | `keywords` | Lista de termos de busca |
 | `location` | Cidade usada para filtrar vagas na Adzuna |
-| `notify_on_first_run` | Se `false`, a primeira execução apenas salva o histórico, sem notificar |
-| `max_notifications_per_run` | Limite de notificações por execução |
+| `notify_on_first_run` | Se `false`, a primeira execução apenas salva o histórico, sem enviar e-mail |
 
 ### 2. Variáveis de ambiente
 
@@ -46,58 +66,42 @@ As credenciais **nunca** ficam no código.
 
 | Variável | Obrigatória | Descrição |
 |---|---|---|
-| `TWILIO_ACCOUNT_SID` | Para WhatsApp | Account SID do console da [Twilio](https://console.twilio.com) |
-| `TWILIO_AUTH_TOKEN` | Para WhatsApp | Auth Token do console da Twilio |
-| `TWILIO_WHATSAPP_FROM` | Para WhatsApp | Número remetente da Twilio, ex.: `+14155238886` (sandbox) |
-| `WHATSAPP_TO` | Para WhatsApp | Seu número com DDI e DDD, ex.: `+5519999999999` |
-| `TELEGRAM_BOT_TOKEN` | Para Telegram | Token do bot, criado com o [@BotFather](https://t.me/BotFather) |
-| `TELEGRAM_CHAT_ID` | Para Telegram | ID do chat que receberá as mensagens |
+| `EMAIL_USER` | Para e-mail | Seu endereço de e-mail (remetente) |
+| `EMAIL_PASSWORD` | Para e-mail | Senha de app (veja abaixo), não a senha normal |
+| `EMAIL_TO` | Não | Destinatário. Se omitido, usa o próprio `EMAIL_USER` |
+| `EMAIL_SMTP_HOST` | Não | Servidor SMTP. Padrão: `smtp.gmail.com` |
+| `EMAIL_SMTP_PORT` | Não | Porta SMTP (STARTTLS). Padrão: `587` |
 | `ADZUNA_APP_ID` | Só para Adzuna | Obtido em [developer.adzuna.com](https://developer.adzuna.com) |
 | `ADZUNA_APP_KEY` | Só para Adzuna | Obtido em [developer.adzuna.com](https://developer.adzuna.com) |
-
-**Canal de notificação:** o programa usa o primeiro canal configurado, nesta ordem: WhatsApp, Telegram. Se nenhum estiver configurado, as vagas novas são apenas exibidas no terminal.
 
 Exemplo (Linux/macOS):
 
 ```bash
-export TWILIO_ACCOUNT_SID="seu_sid"
-export TWILIO_AUTH_TOKEN="seu_token"
-export TWILIO_WHATSAPP_FROM="+14155238886"
-export WHATSAPP_TO="+5519999999999"
+export EMAIL_USER="seuemail@gmail.com"
+export EMAIL_PASSWORD="senha_de_app_de_16_caracteres"
 export ADZUNA_APP_ID="seu_app_id"
 export ADZUNA_APP_KEY="sua_app_key"
 ```
 
-No Windows (PowerShell): `$env:TWILIO_ACCOUNT_SID="seu_sid"`
+No Windows (PowerShell): `$env:EMAIL_USER="seuemail@gmail.com"`
 
-### Configurando o WhatsApp (Twilio)
+### Configurando o e-mail
 
-1. Crie uma conta em [twilio.com](https://www.twilio.com) e copie o **Account SID** e o **Auth Token** do console.
-2. No console, abra **Messaging > Try it out > Send a WhatsApp message** (sandbox).
-3. No seu WhatsApp, envie para o número do sandbox a mensagem `join <código>` indicada na tela.
-4. Defina as variáveis acima com o número do sandbox em `TWILIO_WHATSAPP_FROM` e o seu número em `WHATSAPP_TO`.
+Com **Gmail**:
 
-> **Limitações do sandbox:** é um ambiente de testes. A conexão expira após alguns dias sem uso, e mensagens livres só chegam se você tiver escrito para o número do sandbox nas últimas 24 horas. Para uso contínuo, é preciso cadastrar um número próprio e ter modelos de mensagem aprovados na Twilio, o que é cobrado por mensagem. Consulte a documentação atual da Twilio. Se quiser algo gratuito e sem essas restrições, use o Telegram.
+1. Ative a **verificação em duas etapas** na sua conta Google.
+2. Acesse [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) e crie uma **senha de app**. O Google mostra um código de 16 caracteres.
+3. Use esse código em `EMAIL_PASSWORD`. A senha normal da conta não funciona aqui.
 
-### Configurando o Telegram (alternativa)
+Se a opção "Senhas de app" não aparecer, a verificação em duas etapas provavelmente não está ativada.
 
-#### Como obter o `chat_id`
+Com outro provedor (Outlook, por exemplo), defina `EMAIL_SMTP_HOST` com o servidor SMTP dele e consulte a documentação do provedor para as credenciais. O programa usa a porta 587 com STARTTLS.
 
-1. Crie um bot com o @BotFather e copie o token.
-2. Envie qualquer mensagem para o seu bot.
-3. Acesse `https://api.telegram.org/bot<SEU_TOKEN>/getUpdates` e copie o valor de `chat.id`.
-
-## Uso
-
-```bash
-python job_watcher.py
-```
-
-A cada execução o script:
+## O que acontece a cada execução
 
 1. Consulta as fontes para cada palavra-chave
-2. Compara os resultados com o histórico em `jobs.db`
-3. Notifica as vagas novas e as registra como vistas
+2. Compara os resultados com o histórico em `jobs.db` (arquivo criado automaticamente na primeira execução)
+3. Envia um e-mail com as vagas novas e as registra como vistas. Se o envio falhar, elas não são registradas e entram no próximo e-mail.
 
 ## Agendamento
 
@@ -109,7 +113,7 @@ O script executa uma vez e termina. Para monitorar continuamente, agende a execu
 0 * * * * cd /caminho/job_watcher && /usr/bin/python3 job_watcher.py
 ```
 
-Lembre-se de que o cron não herda suas variáveis de ambiente. Defina-as no próprio crontab ou em um arquivo carregado antes do comando.
+O cron não herda suas variáveis de ambiente. Defina-as no próprio crontab ou em um arquivo carregado antes do comando.
 
 **Windows:** use o Agendador de Tarefas.
 
@@ -130,7 +134,6 @@ def fetch_minha_fonte(keyword: str, cfg: dict) -> list[Job]:
 SOURCES = {"remotive": fetch_remotive, "adzuna": fetch_adzuna, "minha_fonte": fetch_minha_fonte}
 ```
 
-
 ## Estrutura
 
 ```
@@ -146,4 +149,5 @@ job_watcher/
 
 - O projeto usa apenas APIs oficiais. Não faz scraping de sites como LinkedIn ou Indeed, pois isso costuma violar os termos de uso e é frágil.
 - O arquivo `jobs.db` é gerado automaticamente e não deve ser versionado.
+- Nunca coloque `EMAIL_PASSWORD` ou outras credenciais no código nem no repositório.
 - Respeite os limites de uso de cada API.

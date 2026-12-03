@@ -1,6 +1,5 @@
 {
   "keywords": ["python", "analista de dados"],
-  "location": "Campinas",
-  "notify_on_first_run": false,
-  "max_notifications_per_run": 10
+  "location": "São Paulo",
+  "notify_on_first_run": false
 }

@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Job Watcher: busca vagas por palavras-chave e avisa quando surgir alguma nova.
+"""Job Watcher: busca vagas por palavras-chave e avisa por e-mail quando surgir alguma nova.
 
 Uso:
     python job_watcher.py
 
-Variáveis de ambiente (opcionais):
-    TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
-    TWILIO_WHATSAPP_FROM, WHATSAPP_TO      -> notificações via WhatsApp (Twilio)
-    TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   -> notificações via Telegram
-    ADZUNA_APP_ID, ADZUNA_APP_KEY          -> habilita a fonte Adzuna (vagas no Brasil)
+Variáveis de ambiente:
+    EMAIL_USER, EMAIL_PASSWORD   -> conta que envia o e-mail (no Gmail, use uma "senha de app")
+    EMAIL_TO                     -> (opcional) destinatário; por padrão, o próprio EMAIL_USER
+    EMAIL_SMTP_HOST, EMAIL_SMTP_PORT -> (opcionais) padrão: smtp.gmail.com e 587
+    ADZUNA_APP_ID, ADZUNA_APP_KEY -> (opcionais) habilitam a fonte Adzuna (vagas no Brasil)
 """
 import json
 import logging
 import os
+import smtplib
 import sqlite3
 from dataclasses import dataclass
+from email.message import EmailMessage
 from pathlib import Path
 
 import requests
@@ -84,38 +86,28 @@ def open_db() -> sqlite3.Connection:
 
 
 # ------------------------------------------------------------ Notificação ---
-def send_whatsapp(text: str) -> bool:
-    """Envia via Twilio. Retorna False se as variáveis não estiverem definidas."""
-    sid, token = os.getenv("TWILIO_ACCOUNT_SID"), os.getenv("TWILIO_AUTH_TOKEN")
-    sender, to = os.getenv("TWILIO_WHATSAPP_FROM"), os.getenv("WHATSAPP_TO")
-    if not (sid and token and sender and to):
-        return False
-    r = requests.post(
-        f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
-        auth=(sid, token),
-        data={"From": f"whatsapp:{sender}", "To": f"whatsapp:{to}", "Body": text},
-        timeout=TIMEOUT,
+def notify(jobs: list[Job]) -> None:
+    """Envia um único e-mail com todas as vagas novas."""
+    body = "\n".join(
+        f"• {j.title}\n  {j.company} — {j.location}\n  {j.url}  ({j.source})\n" for j in jobs
     )
-    r.raise_for_status()
-    return True
-
-
-def send_telegram(text: str) -> bool:
-    token, chat_id = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-    if not (token and chat_id):
-        return False
-    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      json={"chat_id": chat_id, "text": text}, timeout=TIMEOUT)
-    r.raise_for_status()
-    return True
-
-
-def notify(job: Job) -> None:
-    text = f"🆕 {job.title}\n🏢 {job.company}\n📍 {job.location}\n🔗 {job.url}\n({job.source})"
-    # Usa o primeiro canal configurado; sem nenhum, apenas mostra no terminal.
-    if send_whatsapp(text) or send_telegram(text):
+    user, password = os.getenv("EMAIL_USER"), os.getenv("EMAIL_PASSWORD")
+    if not (user and password):
+        log.info("E-mail não configurado. Vagas novas:\n%s", body)  # fallback: apenas log
         return
-    log.info("Nova vaga:\n%s", text)
+
+    msg = EmailMessage()
+    msg["Subject"] = f"Job Watcher: {len(jobs)} vaga(s) nova(s)"
+    msg["From"] = user
+    msg["To"] = os.getenv("EMAIL_TO", user)
+    msg.set_content(body)
+
+    host = os.getenv("EMAIL_SMTP_HOST", "smtp.gmail.com")
+    port = int(os.getenv("EMAIL_SMTP_PORT", "587"))
+    with smtplib.SMTP(host, port, timeout=TIMEOUT) as smtp:
+        smtp.starttls()
+        smtp.login(user, password)
+        smtp.send_message(msg)
 
 
 # ------------------------------------------------------------------- Main ---
@@ -123,7 +115,6 @@ def main() -> None:
     cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
     db = open_db()
     first_run = db.execute("SELECT COUNT(*) FROM seen").fetchone()[0] == 0
-    max_per_run = cfg.get("max_notifications_per_run", 10)
 
     found: dict[str, Job] = {}
     for keyword in cfg["keywords"]:
@@ -138,18 +129,18 @@ def main() -> None:
     new_jobs = [j for uid, j in found.items() if uid not in seen]
     log.info("%d vagas encontradas, %d novas.", len(found), len(new_jobs))
 
-    silent = first_run and not cfg.get("notify_on_first_run", False)
-    if silent:
+    if first_run and not cfg.get("notify_on_first_run", False):
         log.info("Primeira execução: histórico salvo sem notificar.")
+    elif new_jobs:
+        try:
+            notify(new_jobs)
+        except Exception as exc:
+            # Não marca como vistas: tenta de novo na próxima execução.
+            log.error("Falha ao enviar e-mail: %s", exc)
+            db.close()
+            return
 
-    for i, job in enumerate(new_jobs):
-        if not silent and i < max_per_run:
-            try:
-                notify(job)
-            except Exception as exc:
-                log.error("Falha ao notificar %s: %s", job.uid, exc)
-                continue  # não marca como vista; tenta de novo na próxima rodada
-        db.execute("INSERT OR IGNORE INTO seen (uid) VALUES (?)", (job.uid,))
+    db.executemany("INSERT OR IGNORE INTO seen (uid) VALUES (?)", [(j.uid,) for j in new_jobs])
     db.commit()
     db.close()
 
