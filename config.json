@@ -1,0 +1,7 @@
+{
+  "keywords": ["python", "analista de dados"],
+  "location": "Campinas",
+  "sources": ["remotive", "adzuna"],
+  "notify_on_first_run": false,
+  "max_notifications_per_run": 10
+}
